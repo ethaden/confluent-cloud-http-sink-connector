@@ -1,0 +1,5 @@
+.venv
+openapi.txt
+.python-version
+ssl
+connector.json

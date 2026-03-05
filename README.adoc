@@ -1,0 +1,209 @@
+= Example for testing a Confluent HTTP Sink V2 Connector
+
+== Let's Encrypt
+
+=== Nginx
+
+For TLS termination, nginx can be used, ideally in combination with Let's Encrypt.
+
+Install nginx, make sure Ports 80 and 443 can be reached from the internet with a hostname which is added to a public DNS domain (this allows Let's Encrypt to do the required checks).
+
+Create a file such as `demo-system.example.org` in `/etc/nginx/sites-available`:
+
+```
+server {
+
+        root /var/www/html;
+
+        # Add index.php to the list if you are using PHP
+        index index.html index.htm index.nginx-debian.html;
+
+        server_name demo-system.example.org;
+
+        location / {
+                # First attempt to serve request as file, then
+                # as directory, then fall back to displaying a 404.
+                try_files $uri $uri/ =404;
+        }
+
+        #map $request_method $max_size {
+        #default       3m;
+        #PUT           1m;
+        #GET           1m;
+        #}
+
+        location /api/rest {
+          proxy_buffers 6 500k;
+          proxy_busy_buffers_size 1m;
+          #client_max_body_size $max_size;
+          #client_body_buffer_size $max_size;
+          proxy_pass http://localhost:12345;
+       }
+}
+```
+
+Create a symlink and restart nginx:
+
+```console
+sudo ln -s /etc/nginx/sites-available/demo-system.example.org /etc/nginx/sites-enabled/
+sudo systemctl restart nginx
+```
+
+=== Let's Encrypt
+
+On Ubuntu, install the `certbot` snap:
+
+```console
+snap install certbot
+```
+
+Run certbot:
+
+```console
+certbot --nginx
+```
+
+This should acquire a certificate and configure nginx properly. You should now be able to access the host via https.
+
+Note that all connections to `https://demo-system.example.org/api/rest` will be forwarded to localhost:12345.
+
+=== Run an example Python REST server
+
+Go to `python` and run
+
+```console
+uv venv
+```
+
+Copy the `openapi.txt-template` to `openapi.txt` and update the server URL.
+
+Then start the local http server:
+
+```consolse
+uv run python rest-to-console.py
+```
+
+=== Configuring the HTTP V2 Sink Connector
+
+Use this spec url: https://https://demo-system.example.org/api/rest/spec.
+Use `JSON` format. Choose either your user or a service account and add the required ACLs/Rolebindings automatically. Choose a topic to be used as source.
+
+Produce messages to that topic, e.g.
+
+```json
+{
+  "name": "Test me"
+}
+```
+
+== Custom CA and SSL Certificate
+
+While Let's Encrypt works out of the box, some users need to use their own SSL certificates.
+
+=== Create CA and certificates
+
+Run the provided shell script (replace `HOSTNAME` with your hostname):
+
+```console
+./create-self-signed-cert.sh HOSTNAME
+```
+
+Copy the `ca-cert.pem` to `/etc/ssl/certs`,
+and the `server-cert.pem` and `server-key.pem` to `/etc/ssl/private`.
+
+
+=== Nginx
+
+For TLS termination, nginx can be used, ideally in combination with Let's Encrypt.
+
+Install nginx, make sure Ports 80 and 443 can be reached from the internet with a hostname which is added to a public DNS domain (this allows Let's Encrypt to do the required checks).
+
+Create a file such as `demo-system.example.org` in `/etc/nginx/sites-available`:
+
+```
+server {
+
+        root /var/www/html;
+
+        # Add index.php to the list if you are using PHP
+        index index.html index.htm index.nginx-debian.html;
+
+        server_name demo-system.example.org;
+
+        location / {
+                # First attempt to serve request as file, then
+                # as directory, then fall back to displaying a 404.
+                try_files $uri $uri/ =404;
+        }
+
+        #map $request_method $max_size {
+        #default       3m;
+        #PUT           1m;
+        #GET           1m;
+        #}
+
+        location /api/rest {
+          proxy_buffers 6 500k;
+          proxy_busy_buffers_size 1m;
+          #client_max_body_size $max_size;
+          #client_body_buffer_size $max_size;
+          proxy_pass http://localhost:12345;
+       }
+    listen [::]:443 ssl ipv6only=on;
+    listen 443 ssl;
+    ssl_certificate /etc/ssl/private/server-cert.pem;
+    ssl_certificate_key /etc/ssl/private/server-key.pem;
+
+}
+
+Create a symlink and restart nginx:
+
+```console
+sudo ln -s /etc/nginx/sites-available/demo-system.example.org /etc/nginx/sites-enabled/
+sudo systemctl restart nginx
+```
+
+Your Browser should now print a warning when you access your host via http.
+
+=== Configure the connector
+
+Copy the file `connector.json-template` to `connector.json` and customize it.
+Replace `BASE64_ENCODED_TRUSTSTORE` with the content of the file `ssl/client-truststore-base64.txt`
+
+You can use an API key or directly a service account.
+
+Prepare the `confluent` CLI by running the following line-by-line:
+
+```console
+confluent login
+confluent env list
+confluent env use <env-name>
+confluent kafka cluster list
+confluent kafka cluster use <cluster-id>
+```
+
+Create the connector using the `confluent` CLI (log in first and select the right cluster):
+
+```console
+confluent connect cluster create --config-file connector.json
+```
+
+Please make sure the service account used for the connector has all required ACLs configured.
+
+* kafka-cluster
+ * DESCRIBE
+* Topics
+ * dlq-lcc-[PHYSICAL_CONNECTOR_ID]
+  * CREATE, WRITE
+ * success-lcc-[PHYSICAL_CONNECTOR_ID]
+  * CREATE, WRITE
+ * error-lcc-[PHYSICAL_CONNECTOR_ID]
+  * CREATE, WRITE
+ * rest
+  * READ
+ * Consumer Groups
+  * connect-lcc-[PHYSICAL_CONNECTOR_ID]
+   * READ
+
+For testing, you can configure prefixed ACLs/role-bindings instead and skip the `-[PHYSICAL_CONNECTOR_ID]` suffix.
+
