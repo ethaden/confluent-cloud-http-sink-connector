@@ -167,10 +167,13 @@ Your Browser should now print a warning when you access your host via http.
 
 === Configure the connector
 
-Copy the file `connector.json-template` to `connector.json` and customize it.
-Replace `BASE64_ENCODED_TRUSTSTORE` with the content of the file `ssl/client-truststore-base64.txt`
+Copy the file `connector-with-api-key.json` or `connector-with-service-account.json` to `connector.json` and customize it., Particularly:
 
-You can use an API key or directly a service account.
+* Configure authentication to Confluent Cloud (based on service account or API key)
+* Configure your source topic name
+* Replace `HOST` with the correct base hostname for your API service endpoint
+* Configure the api path properly
+* Replace `BASE64_ENCODED_TRUSTSTORE` with the content of the file `ssl/client-truststore-base64.txt`
 
 Prepare the `confluent` CLI by running the following line-by-line:
 
